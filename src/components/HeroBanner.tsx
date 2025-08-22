@@ -15,7 +15,6 @@ import {
   Users,
   Download,
   Headphones,
-  // Grid3x3,
   Heart,
   Star,
   Search,
@@ -23,6 +22,20 @@ import {
   ShoppingCart,
   Layers,
 } from "lucide-react";
+
+/* ------------------------------
+   Media query: detect mobile
+------------------------------- */
+function useIsMobile() {
+  const [isMobile, setIsMobile] = useState(false);
+  useEffect(() => {
+    const update = () => setIsMobile(window.innerWidth < 640); // Tailwind sm breakpoint
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+  return isMobile;
+}
 
 /* ------------------------------
    Typewriter Component
@@ -101,6 +114,7 @@ function TooltipChip({
   scrollX,
   scrollY,
   placement = "bottom",
+  isMobile,
 }: {
   children: React.ReactNode;
   title: string;
@@ -110,6 +124,7 @@ function TooltipChip({
   scrollX: MotionValue<string>;
   scrollY: MotionValue<string>;
   placement?: Placement;
+  isMobile?: boolean;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -124,7 +139,7 @@ function TooltipChip({
 
   return (
     <motion.div
-      className="absolute z-[9999]"
+      className="absolute z-[30]"
       style={{ left: scrollX, top: scrollY, willChange: "transform" }}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
@@ -140,30 +155,35 @@ function TooltipChip({
           ease: "easeInOut",
           delay,
         }}
-        className="size-14 sm:size-16 rounded-full bg-white shadow-md grid place-items-center border border-gray-200"
+        className={`grid place-items-center rounded-full bg-white shadow-md border border-gray-200 ${
+          isMobile ? "size-10" : "size-14 sm:size-16"
+        }`}
         aria-label={title}
       >
         {children}
       </motion.button>
 
-      <motion.div
-        initial={{ opacity: 0, scale: 0.98 }}
-        animate={open ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.98 }}
-        transition={{ duration: 0.18, ease: "easeOut" }}
-        className={`absolute ${posClasses} z-[10000] pointer-events-none`}
-      >
-        <div className="relative rounded-2xl bg-white border border-gray-200 shadow-2xl shadow-black/20 px-5 py-4 sm:px-6 sm:py-5 w-[260px] sm:w-[320px]">
-          <div className="flex items-start gap-3">
-            <div className="shrink-0 rounded-full p-2 bg-gray-100 ring-1 ring-gray-200">
-              <div className="text-violet-600">{children}</div>
-            </div>
-            <div className="min-w-0">
-              <div className="font-semibold text-gray-900">{title}</div>
-              <div className="mt-1 text-sm text-gray-600">{desc}</div>
+      {/* Hide tooltip panel on mobile for a cleaner layout */}
+      {!isMobile && (
+        <motion.div
+          initial={{ opacity: 0, scale: 0.98 }}
+          animate={open ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.98 }}
+          transition={{ duration: 0.18, ease: "easeOut" }}
+          className={`absolute ${posClasses} z-[40] pointer-events-none`}
+        >
+          <div className="relative rounded-2xl bg-white border border-gray-200 shadow-2xl shadow-black/20 px-5 py-4 sm:px-6 sm:py-5 w-[260px] sm:w-[320px]">
+            <div className="flex items-start gap-3">
+              <div className="shrink-0 rounded-full p-2 bg-gray-100 ring-1 ring-gray-200">
+                <div className="text-violet-600">{children}</div>
+              </div>
+              <div className="min-w-0">
+                <div className="font-semibold text-gray-900">{title}</div>
+                <div className="mt-1 text-sm text-gray-600">{desc}</div>
+              </div>
             </div>
           </div>
-        </div>
-      </motion.div>
+        </motion.div>
+      )}
     </motion.div>
   );
 }
@@ -267,27 +287,40 @@ type IconDef = {
 function FloatingIconItem({
   def,
   progress,
+  isMobile,
 }: {
   def: IconDef;
   progress: MotionValue<number>;
+  isMobile: boolean;
 }) {
   const { title, desc, Icon, x, y, delay, className, placement } = def;
 
-  // compute transforms from (x,y) → center (50,50)
-  const scrollX = useTransform(progress, [0, 0.85], [`${x}%`, "50%"]);
-  const scrollY = useTransform(progress, [0, 0.85], [`${y - 4}%`, "50%"]);
+  // On mobile: push icons to sides + top/bottom, away from center text
+  // - If original y < 50 → top row (10%)
+  // - Else → bottom row (90%)
+  // - If original x < 50 → left side (15%)
+  // - Else → right side (85%)
+  const adjustedY = isMobile ? (y < 50 ? 10 : 90) : y;
+  const adjustedX = isMobile ? (x < 50 ? 15 : 85) : x;
+
+  const scrollX = useTransform(progress, [0, 0.85], [`${adjustedX}%`, "50%"]);
+  const scrollY = useTransform(progress, [0, 0.85], [`${adjustedY}%`, "50%"]);
+
+  // For mobile, lock tooltip placement to top/bottom to avoid covering text
+  const mobilePlacement: Placement =
+    adjustedY <= 20 ? "bottom" : adjustedY >= 80 ? "top" : (placement ?? "bottom");
 
   return (
     <TooltipChip
-      key={title}
       title={title}
       desc={desc}
       scrollX={scrollX}
       scrollY={scrollY}
       delay={delay}
-      placement={placement}
+      placement={isMobile ? mobilePlacement : placement}
+      isMobile={isMobile}
     >
-      <Icon className={className} />
+      <Icon className={`${className} ${isMobile ? "w-4 h-4" : "w-6 h-6"}`} />
     </TooltipChip>
   );
 }
@@ -297,6 +330,8 @@ function FloatingIconItem({
 ------------------------------- */
 export default function HeroBanner() {
   const ref = useRef<HTMLDivElement>(null);
+  const isMobile = useIsMobile();
+
   const { scrollYProgress } = useScroll({
     target: ref,
     offset: ["start start", "end start"],
@@ -354,7 +389,7 @@ export default function HeroBanner() {
         y: 58,
         delay: 0.3,
         className: "text-cyan-600",
-        placement: "bottom", // 👈 force tooltip below
+        placement: "bottom",
       },
       {
         title: "Favorites",
@@ -401,7 +436,6 @@ export default function HeroBanner() {
         delay: 1.1,
         className: "text-emerald-600",
       },
-      // { title: "Grid View", desc: "Clean browsing with powerful filters.", Icon: Grid3X3, x: 78, y: 74, delay: 0.9, className: "text-orange-500" },
       {
         title: "Boxes",
         desc: "Organize assets in neat collections.",
@@ -433,12 +467,6 @@ export default function HeroBanner() {
     []
   );
 
-  const getPlacement = (x: number, y: number): Placement => {
-    if (y <= 35) return "bottom";
-    if (y >= 72) return "top";
-    return x < 50 ? "right" : "left";
-  };
-
   return (
     <section
       ref={ref}
@@ -452,8 +480,9 @@ export default function HeroBanner() {
         {icons.map((def) => (
           <FloatingIconItem
             key={def.title}
-            def={{ ...def, placement: def.placement ?? getPlacement(def.x, def.y) }}
+            def={def}
             progress={scrollYProgress}
+            isMobile={isMobile}
           />
         ))}
       </motion.div>
